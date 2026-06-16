@@ -418,6 +418,9 @@ function process() {
   }
 
   try {
+    let textToCopy = '';
+    let copyLabel = '';
+
     if (currentMode === 'encrypt') {
       const ciphertext = jasyptEncrypt(input, masterKey);
       const encWrapped = 'ENC(' + ciphertext + ')';
@@ -426,17 +429,28 @@ function process() {
       document.getElementById('raw-result').innerText = encWrapped;
 
       if (ymlPath) {
-        document.getElementById('yml-result').innerText = formatAsYml(ymlPath, encWrapped);
+        const ymlLine = formatAsYml(ymlPath, encWrapped);
+        document.getElementById('yml-result').innerText = ymlLine;
         document.getElementById('yml-result-block').style.display = 'block';
+        textToCopy = ymlLine;
+        copyLabel = 'YML 라인';
       } else {
         document.getElementById('yml-result-block').style.display = 'none';
+        textToCopy = encWrapped;
+        copyLabel = '암호문';
       }
     } else {
       const plaintext = jasyptDecrypt(input, masterKey);
       document.getElementById('raw-result').innerText = plaintext;
       document.getElementById('yml-result-block').style.display = 'none';
+      textToCopy = plaintext;
+      copyLabel = '평문';
     }
     document.getElementById('result-card').style.display = 'block';
+
+    navigator.clipboard.writeText(textToCopy).then(() => {
+      showToast(copyLabel + ' 자동 복사됨 (cmd+V로 붙여넣기)');
+    }).catch(() => {});
   } catch (e) {
     errorEl.innerText = e.message || '처리 중 오류 발생';
   }
