@@ -440,11 +440,25 @@ function process() {
         copyLabel = '암호문';
       }
     } else {
-      const plaintext = jasyptDecrypt(input, masterKey);
-      document.getElementById('raw-result').innerText = plaintext;
+      const encMatches = input.match(/ENC\(([^)]+)\)/g);
+      let resultText;
+      let failedCount = 0;
+
+      if (encMatches && encMatches.length > 0) {
+        resultText = input.replace(/ENC\(([^)]+)\)/g, (match, ct) => {
+          try { return jasyptDecrypt(ct, masterKey); }
+          catch { failedCount++; return match; }
+        });
+      } else {
+        resultText = jasyptDecrypt(input, masterKey);
+      }
+
+      document.getElementById('raw-result').innerText = resultText;
       document.getElementById('yml-result-block').style.display = 'none';
-      textToCopy = plaintext;
-      copyLabel = '평문';
+      textToCopy = resultText;
+      copyLabel = (encMatches && encMatches.length > 1)
+        ? `복호화 결과 (${encMatches.length}개${failedCount ? `, ${failedCount}개 실패` : ''})`
+        : '평문';
     }
     document.getElementById('result-card').style.display = 'block';
 
