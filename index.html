@@ -56,7 +56,11 @@ h1 { font-size: 20px; margin: 0; color: #1e293b; }
 .env-btn.no-key::after { content: ' !'; color: var(--warn-text); }
 .env-btn.no-key.active::after { color: #fef3c7; }
 label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #475569; }
-input[type="text"], input[type="password"], textarea {
+.project-row { display: flex; gap: 8px; margin-bottom: 16px; }
+.project-row select { flex: 1; }
+.key-row { display: flex; gap: 6px; }
+.key-toggle { flex-shrink: 0; width: 52px; }
+input[type="text"], input[type="password"], textarea, select {
   width: 100%;
   padding: 10px;
   border: 1px solid var(--border);
@@ -171,6 +175,19 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
   </header>
 
   <div class="card">
+    <div class="section-title">프로젝트</div>
+    <div class="project-row" id="project-view">
+      <select id="project-select" onchange="selectProject(this.value)"></select>
+      <button class="btn-secondary" onclick="showProjectInput(true)">추가</button>
+      <button class="btn-secondary" id="delete-btn" onclick="deleteProject()">삭제</button>
+    </div>
+    <div class="project-row" id="project-add" style="display: none">
+      <input type="text" id="project-name" placeholder="새 프로젝트 이름"
+        onkeydown="if (event.key === 'Enter') addProject(); if (event.key === 'Escape') showProjectInput(false);">
+      <button class="btn-secondary" onclick="addProject()">확인</button>
+      <button class="btn-secondary" onclick="showProjectInput(false)">취소</button>
+    </div>
+
     <div class="section-title">환경</div>
     <div class="env-row">
       <button class="env-btn" data-env="dev" onclick="selectEnv('dev')">dev</button>
@@ -224,21 +241,30 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
 
 <div class="modal-overlay" id="key-modal">
   <div class="modal">
-    <h2>환경별 마스터키 설정</h2>
+    <h2 id="key-modal-title">환경별 마스터키 설정</h2>
     <p style="font-size: 12px; color: #64748b; margin: 0 0 16px 0;">
       각 환경의 Jasypt 마스터키를 입력하세요. 본인 브라우저 localStorage에만 저장됩니다.
     </p>
     <div class="field">
       <label>dev</label>
-      <input type="password" id="key-dev" placeholder="dev 마스터키">
+      <div class="key-row">
+        <input type="password" id="key-dev" placeholder="dev 마스터키">
+        <button class="btn-icon key-toggle" onclick="toggleKey('key-dev', this)">보기</button>
+      </div>
     </div>
     <div class="field">
       <label>staging</label>
-      <input type="password" id="key-staging" placeholder="staging 마스터키">
+      <div class="key-row">
+        <input type="password" id="key-staging" placeholder="staging 마스터키">
+        <button class="btn-icon key-toggle" onclick="toggleKey('key-staging', this)">보기</button>
+      </div>
     </div>
     <div class="field">
       <label>prod</label>
-      <input type="password" id="key-prod" placeholder="prod 마스터키">
+      <div class="key-row">
+        <input type="password" id="key-prod" placeholder="prod 마스터키">
+        <button class="btn-icon key-toggle" onclick="toggleKey('key-prod', this)">보기</button>
+      </div>
     </div>
     <div class="modal-actions">
       <button class="btn-secondary" onclick="closeKeyModal()">취소</button>
@@ -250,22 +276,96 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
 <div class="toast" id="toast"></div>
 
 <script>
-const KEYS_STORAGE = 'jasypt_keys';
+const KEYS_STORAGE = 'jasypt_keys'; // legacy, migrated into 'default' project
+const PROJECTS_STORAGE = 'jasypt_projects';
+const PROJECT_STORAGE = 'jasypt_project';
 const ENV_STORAGE = 'jasypt_env';
 const ITERATIONS = 1000;
 
 let currentEnv = localStorage.getItem(ENV_STORAGE) || 'dev';
 let currentMode = 'encrypt';
+let currentProject = localStorage.getItem(PROJECT_STORAGE);
 
-function getKeys() {
-  try { return JSON.parse(localStorage.getItem(KEYS_STORAGE)) || {}; }
-  catch { return {}; }
+function readJson(key) {
+  try { return JSON.parse(localStorage.getItem(key)); }
+  catch { return null; }
 }
+function getProjects() {
+  const projects = readJson(PROJECTS_STORAGE);
+  if (projects && Object.keys(projects).length) return projects;
+  return { default: readJson(KEYS_STORAGE) || {} };
+}
+function saveProjects(projects) {
+  localStorage.setItem(PROJECTS_STORAGE, JSON.stringify(projects));
+}
+function getKeys() { return getProjects()[currentProject] || {}; }
 function getMasterKey() { return getKeys()[currentEnv] || ''; }
 
 function init() {
+  const projects = getProjects();
+  saveProjects(projects);
+  if (!projects[currentProject]) currentProject = Object.keys(projects)[0];
+  renderProjects();
+  selectProject(currentProject);
   selectEnv(currentEnv);
+}
+
+function renderProjects() {
+  const select = document.getElementById('project-select');
+  select.innerHTML = '';
+  Object.keys(getProjects()).forEach(name => select.add(new Option(name, name)));
+  select.value = currentProject;
+}
+
+function selectProject(name) {
+  currentProject = name;
+  localStorage.setItem(PROJECT_STORAGE, name);
+  document.getElementById('project-select').value = name;
   updateEnvButtons();
+  updateNoKeyWarn();
+  document.getElementById('result-card').style.display = 'none';
+}
+
+function showProjectInput(show) {
+  document.getElementById('project-view').style.display = show ? 'none' : 'flex';
+  document.getElementById('project-add').style.display = show ? 'flex' : 'none';
+  const input = document.getElementById('project-name');
+  input.value = '';
+  if (show) input.focus();
+}
+
+function addProject() {
+  const name = document.getElementById('project-name').value.trim();
+  if (!name) return;
+  const projects = getProjects();
+  if (projects[name]) { showToast('이미 있는 프로젝트입니다'); return; }
+  projects[name] = {};
+  saveProjects(projects);
+  showProjectInput(false);
+  renderProjects();
+  selectProject(name);
+  openKeyModal();
+}
+
+let deleteArmedTimer = null;
+function deleteProject() {
+  const projects = getProjects();
+  if (Object.keys(projects).length <= 1) { showToast('마지막 프로젝트는 삭제할 수 없습니다'); return; }
+  const btn = document.getElementById('delete-btn');
+  if (!deleteArmedTimer) {
+    btn.innerText = '한 번 더 누르면 삭제';
+    deleteArmedTimer = setTimeout(() => { btn.innerText = '삭제'; deleteArmedTimer = null; }, 3000);
+    return;
+  }
+  clearTimeout(deleteArmedTimer);
+  deleteArmedTimer = null;
+  btn.innerText = '삭제';
+  delete projects[currentProject];
+  saveProjects(projects);
+  currentProject = Object.keys(projects)[0];
+  renderProjects();
+  selectProject(currentProject);
+  showToast('프로젝트 삭제됨');
 }
 
 function selectEnv(env) {
@@ -309,7 +409,17 @@ function openKeyModal() {
   document.getElementById('key-dev').value = keys.dev || '';
   document.getElementById('key-staging').value = keys.staging || '';
   document.getElementById('key-prod').value = keys.prod || '';
+  ['key-dev', 'key-staging', 'key-prod'].forEach(id => document.getElementById(id).type = 'password');
+  document.querySelectorAll('.key-toggle').forEach(b => b.innerText = '보기');
+  document.getElementById('key-modal-title').innerText = `[${currentProject}] 환경별 마스터키 설정`;
   document.getElementById('key-modal').classList.add('show');
+}
+
+function toggleKey(id, btn) {
+  const input = document.getElementById(id);
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.innerText = show ? '숨기기' : '보기';
 }
 
 function closeKeyModal() {
@@ -317,12 +427,13 @@ function closeKeyModal() {
 }
 
 function saveKeys() {
-  const keys = {
+  const projects = getProjects();
+  projects[currentProject] = {
     dev: document.getElementById('key-dev').value,
     staging: document.getElementById('key-staging').value,
     prod: document.getElementById('key-prod').value
   };
-  localStorage.setItem(KEYS_STORAGE, JSON.stringify(keys));
+  saveProjects(projects);
   closeKeyModal();
   updateEnvButtons();
   updateNoKeyWarn();
