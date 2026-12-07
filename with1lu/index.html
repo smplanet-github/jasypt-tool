@@ -182,10 +182,11 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
       선택한 환경의 마스터키가 없습니다. <a href="#" onclick="openKeyModal(); return false;">설정하기</a>
     </div>
 
-    <div class="mode-row">
+    <div class="mode-row" style="margin-bottom: 6px">
       <button class="mode-btn active" data-mode="encrypt" onclick="selectMode('encrypt')">암호화</button>
       <button class="mode-btn" data-mode="decrypt" onclick="selectMode('decrypt')">복호화</button>
     </div>
+    <div class="hint" style="margin-bottom: 14px">암호화: AES-256 (PBEWITHHMACSHA512ANDAES_256) · 복호화: AES-256와 구버전(PBEWithMD5AndDES) 모두 지원</div>
 
     <div class="field" id="yml-path-field">
       <label>YML 경로 (선택)</label>
@@ -341,7 +342,59 @@ function saveKeys() {
   showToast('마스터키 저장됨');
 }
 
-// === Jasypt PBEWithMD5AndDES (PKCS#5 v1) ===
+// === Jasypt PBEWITHHMACSHA512ANDAES_256 (암호화 기본, 서버 JasyptConfig와 동일) ===
+// 암호문 형식: base64( salt(16) || iv(16) || AES-256-CBC 본문 ) — jasypt-1.9.3과 교차 검증됨
+function stripEnc(ciphertext) {
+  ciphertext = ciphertext.trim();
+  if (ciphertext.startsWith('ENC(') && ciphertext.endsWith(')')) {
+    return ciphertext.slice(4, -1);
+  }
+  return ciphertext;
+}
+function b64ToBytes(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+function bytesToB64(bytes) {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+async function deriveAesKey(password, salt) {
+  const base = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt: salt, iterations: ITERATIONS, hash: 'SHA-512' },
+    base, { name: 'AES-CBC', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+async function jasyptEncrypt(plaintext, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(16));
+  const key = await deriveAesKey(password, salt);
+  const ct = new Uint8Array(await crypto.subtle.encrypt(
+    { name: 'AES-CBC', iv: iv }, key, new TextEncoder().encode(plaintext)));
+  const out = new Uint8Array(32 + ct.length);
+  out.set(salt);
+  out.set(iv, 16);
+  out.set(ct, 32);
+  return bytesToB64(out);
+}
+
+async function aesDecrypt(ciphertext, password) {
+  const raw = b64ToBytes(ciphertext);
+  if (raw.length < 48 || raw.length % 16 !== 0) throw new Error('AES 형식 아님');
+  const salt = raw.slice(0, 16);
+  const iv = raw.slice(16, 32);
+  const ct = raw.slice(32);
+  const key = await deriveAesKey(password, salt);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-CBC', iv: iv }, key, ct);
+  return new TextDecoder('utf-8', { fatal: true }).decode(plain);
+}
+
+// === 구버전 PBEWithMD5AndDES — 알고리즘 전환 전에 만든 값의 복호화 전용 ===
 function pbkdf1Md5(password, salt, iterations) {
   let result = CryptoJS.MD5(CryptoJS.enc.Utf8.parse(password).concat(salt));
   for (let i = 1; i < iterations; i++) {
@@ -350,28 +403,7 @@ function pbkdf1Md5(password, salt, iterations) {
   return result;
 }
 
-function jasyptEncrypt(plaintext, password) {
-  const salt = CryptoJS.lib.WordArray.random(8);
-  const dk = pbkdf1Md5(password, salt, ITERATIONS);
-  const key = CryptoJS.lib.WordArray.create([dk.words[0], dk.words[1]], 8);
-  const iv = CryptoJS.lib.WordArray.create([dk.words[2], dk.words[3]], 8);
-
-  const encrypted = CryptoJS.DES.encrypt(
-    CryptoJS.enc.Utf8.parse(plaintext),
-    key,
-    { iv: iv, mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
-  );
-
-  const combined = salt.clone().concat(encrypted.ciphertext);
-  return CryptoJS.enc.Base64.stringify(combined);
-}
-
-function jasyptDecrypt(ciphertext, password) {
-  ciphertext = ciphertext.trim();
-  if (ciphertext.startsWith('ENC(') && ciphertext.endsWith(')')) {
-    ciphertext = ciphertext.slice(4, -1);
-  }
-
+function legacyDesDecrypt(ciphertext, password) {
   const decoded = CryptoJS.enc.Base64.parse(ciphertext);
   const words = decoded.words;
   const sigBytes = decoded.sigBytes;
@@ -399,6 +431,17 @@ function jasyptDecrypt(ciphertext, password) {
   return result;
 }
 
+// AES(현행)로 먼저 풀고, 안 되면 구버전(DES)으로 푼다
+async function jasyptDecrypt(ciphertext, password) {
+  ciphertext = stripEnc(ciphertext);
+  try {
+    return await aesDecrypt(ciphertext, password);
+  } catch (e) {
+    // AES 형식이 아니거나 키가 다름 — 구버전 시도
+  }
+  return legacyDesDecrypt(ciphertext, password);
+}
+
 // === YML formatting ===
 function formatAsYml(path, value) {
   const parts = path.split('.').filter(p => p.length > 0);
@@ -413,7 +456,7 @@ function formatAsYml(path, value) {
 }
 
 // === Main ===
-function process() {
+async function process() {
   const errorEl = document.getElementById('error');
   errorEl.innerText = '';
 
@@ -434,7 +477,7 @@ function process() {
     let copyLabel = '';
 
     if (currentMode === 'encrypt') {
-      const ciphertext = jasyptEncrypt(input, masterKey);
+      const ciphertext = await jasyptEncrypt(input, masterKey);
       const encWrapped = 'ENC(' + ciphertext + ')';
       const ymlPath = document.getElementById('yml-path').value.trim();
 
@@ -457,12 +500,15 @@ function process() {
       let failedCount = 0;
 
       if (encMatches && encMatches.length > 0) {
-        resultText = input.replace(/ENC\(([^)]+)\)/g, (match, ct) => {
-          try { return jasyptDecrypt(ct, masterKey); }
-          catch { failedCount++; return match; }
-        });
+        resultText = input;
+        for (const match of encMatches) {
+          try {
+            const plain = await jasyptDecrypt(match.slice(4, -1), masterKey);
+            resultText = resultText.replace(match, () => plain);
+          } catch { failedCount++; }
+        }
       } else {
-        resultText = jasyptDecrypt(input, masterKey);
+        resultText = await jasyptDecrypt(input, masterKey);
       }
 
       document.getElementById('raw-result').innerText = resultText;
