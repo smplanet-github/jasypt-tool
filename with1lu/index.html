@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jasypt 암복호화 도구 · 일루와</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
+<style>
+:root {
+  --bg: #f5f7fb;
+  --card: #ffffff;
+  --border: #e2e8f0;
+  --text: #334155;
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --success: #10b981;
+  --danger: #ef4444;
+  --warn-bg: #fef3c7;
+  --warn-text: #92400e;
+}
+* { box-sizing: border-box; }
+body {
+  font-family: 'Pretendard', -apple-system, system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
+  padding: 20px;
+}
+.container { max-width: 720px; margin: 0 auto; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+h1 { font-size: 20px; margin: 0; color: #1e293b; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+.section-title { font-weight: 600; margin-bottom: 12px; font-size: 13px; color: #475569; }
+.env-row, .mode-row { display: flex; gap: 8px; margin-bottom: 16px; }
+.env-btn, .mode-btn {
+  flex: 1;
+  padding: 10px;
+  border: 1px solid var(--border);
+  background: white;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+  font-family: inherit;
+}
+.env-btn.active { background: var(--primary); color: white; border-color: var(--primary); }
+.mode-btn.active { background: #1e293b; color: white; border-color: #1e293b; }
+.env-btn.no-key { color: #94a3b8; }
+.env-btn.no-key.active { color: white; }
+.env-btn.no-key::after { content: ' !'; color: var(--warn-text); }
+.env-btn.no-key.active::after { color: #fef3c7; }
+label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: #475569; }
+.key-row { display: flex; gap: 6px; }
+.key-toggle { flex-shrink: 0; width: 52px; }
+input[type="text"], input[type="password"], textarea, select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 13px;
+  background: #fff;
+}
+input:focus, textarea:focus { outline: none; border-color: var(--primary); }
+textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace; min-height: 70px; }
+.field { margin-bottom: 14px; }
+.btn-primary {
+  background: var(--primary);
+  color: white;
+  padding: 12px;
+  border: none;
+  border-radius: 6px;
+  font-weight: 600;
+  width: 100%;
+  cursor: pointer;
+  font-size: 14px;
+  font-family: inherit;
+}
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-secondary {
+  background: white;
+  color: var(--text);
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+.btn-secondary:hover { background: #f1f5f9; }
+.btn-icon {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 4px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  color: #64748b;
+  font-family: inherit;
+}
+.btn-icon:hover { background: #f1f5f9; }
+.result-block {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  margin-top: 6px;
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  white-space: pre-wrap;
+  color: #1e293b;
+}
+.result-header { display: flex; justify-content: space-between; align-items: center; }
+.result-label { font-size: 12px; color: #64748b; font-weight: 600; }
+.error { color: var(--danger); font-size: 12px; margin-top: 10px; }
+.toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1e293b;
+  color: white;
+  padding: 10px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  display: none;
+  z-index: 1000;
+}
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  display: none;
+  justify-content: center;
+  align-items: center;
+  z-index: 100;
+}
+.modal-overlay.show { display: flex; }
+.modal {
+  background: white;
+  border-radius: 8px;
+  padding: 24px;
+  max-width: 500px;
+  width: 90%;
+}
+.modal h2 { font-size: 16px; margin: 0 0 8px 0; }
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.no-key-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.no-key-warn a { color: var(--warn-text); text-decoration: underline; }
+.hint { font-size: 11px; color: #94a3b8; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>Jasypt 암복호화 도구 · 일루와</h1>
+    <button class="btn-secondary" onclick="openKeyModal()">마스터키 설정</button>
+  </header>
+
+  <div class="card">
+    <div class="section-title">환경</div>
+    <div class="env-row">
+      <button class="env-btn" data-env="dev" onclick="selectEnv('dev')">dev</button>
+      <button class="env-btn" data-env="prod" onclick="selectEnv('prod')">prod</button>
+    </div>
+    <div id="no-key-warn" class="no-key-warn" style="display: none">
+      선택한 환경의 마스터키가 없습니다. <a href="#" onclick="openKeyModal(); return false;">설정하기</a>
+    </div>
+
+    <div class="mode-row">
+      <button class="mode-btn active" data-mode="encrypt" onclick="selectMode('encrypt')">암호화</button>
+      <button class="mode-btn" data-mode="decrypt" onclick="selectMode('decrypt')">복호화</button>
+    </div>
+
+    <div class="field" id="yml-path-field">
+      <label>YML 경로 (선택)</label>
+      <input type="text" id="yml-path" placeholder="예: spring.datasource.password">
+      <div class="hint">점(.)으로 구분. 비워두면 ENC(...)만 출력</div>
+    </div>
+
+    <div class="field">
+      <label id="input-label">평문</label>
+      <textarea id="input-value" placeholder="암호화할 평문 입력"></textarea>
+    </div>
+
+    <button class="btn-primary" onclick="process()">실행</button>
+    <div id="error" class="error"></div>
+  </div>
+
+  <div class="card" id="result-card" style="display: none">
+    <div class="section-title">결과</div>
+
+    <div id="raw-result-block">
+      <div class="result-header">
+        <span class="result-label" id="raw-label">암호문</span>
+        <button class="btn-icon" onclick="copyText('raw-result')">복사</button>
+      </div>
+      <div class="result-block" id="raw-result"></div>
+    </div>
+
+    <div id="yml-result-block" style="margin-top: 16px">
+      <div class="result-header">
+        <span class="result-label">YML 라인</span>
+        <button class="btn-icon" onclick="copyText('yml-result')">복사</button>
+      </div>
+      <div class="result-block" id="yml-result"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="key-modal">
+  <div class="modal">
+    <h2>[일루와] 환경별 마스터키 설정</h2>
+    <p style="font-size: 12px; color: #64748b; margin: 0 0 16px 0;">
+      각 환경의 Jasypt 마스터키(JASYPT_PASSWORD)를 입력하세요. 본인 브라우저 localStorage에만 저장됩니다.
+    </p>
+    <div class="field">
+      <label>dev</label>
+      <div class="key-row">
+        <input type="password" id="key-dev" placeholder="dev 마스터키">
+        <button class="btn-icon key-toggle" onclick="toggleKey('key-dev', this)">보기</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>prod</label>
+      <div class="key-row">
+        <input type="password" id="key-prod" placeholder="prod 마스터키">
+        <button class="btn-icon key-toggle" onclick="toggleKey('key-prod', this)">보기</button>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary" onclick="closeKeyModal()">취소</button>
+      <button class="btn-primary" style="width: auto; padding: 8px 16px;" onclick="saveKeys()">저장</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// 루트 페이지(이지플러스용)와 localStorage를 공유하므로 저장 키를 분리한다
+const KEYS_STORAGE = 'jasypt_with1lu_keys';
+const ENV_STORAGE = 'jasypt_with1lu_env';
+const ENVS = ['dev', 'prod'];
+const ITERATIONS = 1000;
+
+let currentEnv = localStorage.getItem(ENV_STORAGE);
+if (!ENVS.includes(currentEnv)) currentEnv = 'dev';
+let currentMode = 'encrypt';
+
+function getKeys() {
+  try { return JSON.parse(localStorage.getItem(KEYS_STORAGE)) || {}; }
+  catch { return {}; }
+}
+function getMasterKey() { return getKeys()[currentEnv] || ''; }
+
+function init() {
+  updateEnvButtons();
+  selectEnv(currentEnv);
+}
+
+function selectEnv(env) {
+  currentEnv = env;
+  localStorage.setItem(ENV_STORAGE, env);
+  document.querySelectorAll('.env-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.env === env);
+  });
+  updateNoKeyWarn();
+}
+
+function selectMode(mode) {
+  currentMode = mode;
+  document.querySelectorAll('.mode-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+  });
+  document.getElementById('input-label').innerText = (mode === 'encrypt') ? '평문' : '암호문';
+  document.getElementById('raw-label').innerText = (mode === 'encrypt') ? '암호문' : '평문';
+  document.getElementById('yml-path-field').style.display = (mode === 'encrypt') ? 'block' : 'none';
+  document.getElementById('input-value').placeholder = (mode === 'encrypt')
+    ? '암호화할 평문 입력'
+    : 'ENC(xxx) 또는 xxx 형태로 입력';
+  document.getElementById('result-card').style.display = 'none';
+  document.getElementById('error').innerText = '';
+}
+
+function updateEnvButtons() {
+  const keys = getKeys();
+  document.querySelectorAll('.env-btn').forEach(b => {
+    if (!keys[b.dataset.env]) b.classList.add('no-key');
+    else b.classList.remove('no-key');
+  });
+}
+
+function updateNoKeyWarn() {
+  document.getElementById('no-key-warn').style.display = getMasterKey() ? 'none' : 'block';
+}
+
+function openKeyModal() {
+  const keys = getKeys();
+  document.getElementById('key-dev').value = keys.dev || '';
+  document.getElementById('key-prod').value = keys.prod || '';
+  ['key-dev', 'key-prod'].forEach(id => document.getElementById(id).type = 'password');
+  document.querySelectorAll('.key-toggle').forEach(b => b.innerText = '보기');
+  document.getElementById('key-modal').classList.add('show');
+}
+
+function toggleKey(id, btn) {
+  const input = document.getElementById(id);
+  const show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  btn.innerText = show ? '숨기기' : '보기';
+}
+
+function closeKeyModal() {
+  document.getElementById('key-modal').classList.remove('show');
+}
+
+function saveKeys() {
+  localStorage.setItem(KEYS_STORAGE, JSON.stringify({
+    dev: document.getElementById('key-dev').value,
+    prod: document.getElementById('key-prod').value
+  }));
+  closeKeyModal();
+  updateEnvButtons();
+  updateNoKeyWarn();
+  showToast('마스터키 저장됨');
+}
+
+// === Jasypt PBEWithMD5AndDES (PKCS#5 v1) ===
+function pbkdf1Md5(password, salt, iterations) {
+  let result = CryptoJS.MD5(CryptoJS.enc.Utf8.parse(password).concat(salt));
+  for (let i = 1; i < iterations; i++) {
+    result = CryptoJS.MD5(result);
+  }
+  return result;
+}
+
+function jasyptEncrypt(plaintext, password) {
+  const salt = CryptoJS.lib.WordArray.random(8);
+  const dk = pbkdf1Md5(password, salt, ITERATIONS);
+  const key = CryptoJS.lib.WordArray.create([dk.words[0], dk.words[1]], 8);
+  const iv = CryptoJS.lib.WordArray.create([dk.words[2], dk.words[3]], 8);
+
+  const encrypted = CryptoJS.DES.encrypt(
+    CryptoJS.enc.Utf8.parse(plaintext),
+    key,
+    { iv: iv, mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
+  );
+
+  const combined = salt.clone().concat(encrypted.ciphertext);
+  return CryptoJS.enc.Base64.stringify(combined);
+}
+
+function jasyptDecrypt(ciphertext, password) {
+  ciphertext = ciphertext.trim();
+  if (ciphertext.startsWith('ENC(') && ciphertext.endsWith(')')) {
+    ciphertext = ciphertext.slice(4, -1);
+  }
+
+  const decoded = CryptoJS.enc.Base64.parse(ciphertext);
+  const words = decoded.words;
+  const sigBytes = decoded.sigBytes;
+
+  if (sigBytes < 16) throw new Error('암호문 형식 오류 (너무 짧음)');
+
+  const salt = CryptoJS.lib.WordArray.create([words[0], words[1]], 8);
+  const ctWords = words.slice(2);
+  const ct = CryptoJS.lib.WordArray.create(ctWords, sigBytes - 8);
+
+  const dk = pbkdf1Md5(password, salt, ITERATIONS);
+  const key = CryptoJS.lib.WordArray.create([dk.words[0], dk.words[1]], 8);
+  const iv = CryptoJS.lib.WordArray.create([dk.words[2], dk.words[3]], 8);
+
+  const decrypted = CryptoJS.DES.decrypt(
+    { ciphertext: ct },
+    key,
+    { iv: iv, mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
+  );
+
+  let result;
+  try { result = decrypted.toString(CryptoJS.enc.Utf8); }
+  catch { throw new Error('복호화 실패. 마스터키 또는 환경을 확인하세요.'); }
+  if (!result) throw new Error('복호화 실패. 마스터키 또는 환경을 확인하세요.');
+  return result;
+}
+
+// === YML formatting ===
+function formatAsYml(path, value) {
+  const parts = path.split('.').filter(p => p.length > 0);
+  if (parts.length === 0) return value;
+  let result = '';
+  parts.forEach((p, i) => {
+    result += '  '.repeat(i) + p;
+    result += (i === parts.length - 1) ? ': ' + value : ':';
+    if (i < parts.length - 1) result += '\n';
+  });
+  return result;
+}
+
+// === Main ===
+function process() {
+  const errorEl = document.getElementById('error');
+  errorEl.innerText = '';
+
+  const masterKey = getMasterKey();
+  if (!masterKey) {
+    errorEl.innerText = '선택한 환경의 마스터키가 없습니다.';
+    return;
+  }
+
+  const input = document.getElementById('input-value').value;
+  if (!input.trim()) {
+    errorEl.innerText = '입력값이 비어있습니다.';
+    return;
+  }
+
+  try {
+    let textToCopy = '';
+    let copyLabel = '';
+
+    if (currentMode === 'encrypt') {
+      const ciphertext = jasyptEncrypt(input, masterKey);
+      const encWrapped = 'ENC(' + ciphertext + ')';
+      const ymlPath = document.getElementById('yml-path').value.trim();
+
+      document.getElementById('raw-result').innerText = encWrapped;
+
+      if (ymlPath) {
+        const ymlLine = formatAsYml(ymlPath, encWrapped);
+        document.getElementById('yml-result').innerText = ymlLine;
+        document.getElementById('yml-result-block').style.display = 'block';
+        textToCopy = ymlLine;
+        copyLabel = 'YML 라인';
+      } else {
+        document.getElementById('yml-result-block').style.display = 'none';
+        textToCopy = encWrapped;
+        copyLabel = '암호문';
+      }
+    } else {
+      const encMatches = input.match(/ENC\(([^)]+)\)/g);
+      let resultText;
+      let failedCount = 0;
+
+      if (encMatches && encMatches.length > 0) {
+        resultText = input.replace(/ENC\(([^)]+)\)/g, (match, ct) => {
+          try { return jasyptDecrypt(ct, masterKey); }
+          catch { failedCount++; return match; }
+        });
+      } else {
+        resultText = jasyptDecrypt(input, masterKey);
+      }
+
+      document.getElementById('raw-result').innerText = resultText;
+      document.getElementById('yml-result-block').style.display = 'none';
+      textToCopy = resultText;
+      copyLabel = (encMatches && encMatches.length > 1)
+        ? `복호화 결과 (${encMatches.length}개${failedCount ? `, ${failedCount}개 실패` : ''})`
+        : '평문';
+    }
+    document.getElementById('result-card').style.display = 'block';
+
+    navigator.clipboard.writeText(textToCopy).then(() => {
+      showToast(copyLabel + ' 자동 복사됨 (cmd+V로 붙여넣기)');
+    }).catch(() => {});
+  } catch (e) {
+    errorEl.innerText = e.message || '처리 중 오류 발생';
+  }
+}
+
+function copyText(elId) {
+  const text = document.getElementById(elId).innerText;
+  navigator.clipboard.writeText(text).then(() => showToast('복사됨'));
+}
+
+function showToast(msg) {
+  const toast = document.getElementById('toast');
+  toast.innerText = msg;
+  toast.style.display = 'block';
+  setTimeout(() => toast.style.display = 'none', 1500);
+}
+
+init();
+</script>
+</body>
+</html>
