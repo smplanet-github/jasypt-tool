@@ -4,7 +4,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Jasypt 암복호화 도구 · 일루와</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.2.0/crypto-js.min.js"></script>
 <style>
 :root {
   --bg: #f5f7fb;
@@ -186,7 +185,7 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
       <button class="mode-btn active" data-mode="encrypt" onclick="selectMode('encrypt')">암호화</button>
       <button class="mode-btn" data-mode="decrypt" onclick="selectMode('decrypt')">복호화</button>
     </div>
-    <div class="hint" style="margin-bottom: 14px">암호화: AES-256 (PBEWITHHMACSHA512ANDAES_256) · 복호화: AES-256와 구버전(PBEWithMD5AndDES) 모두 지원</div>
+    <div class="hint" style="margin-bottom: 14px">암복호화 모두 AES-256 (PBEWITHHMACSHA512ANDAES_256) 전용 · 다른 방식으로 만든 값은 풀리지 않습니다</div>
 
     <div class="field" id="yml-path-field">
       <label>YML 경로 (선택)</label>
@@ -394,52 +393,19 @@ async function aesDecrypt(ciphertext, password) {
   return new TextDecoder('utf-8', { fatal: true }).decode(plain);
 }
 
-// === 구버전 PBEWithMD5AndDES — 알고리즘 전환 전에 만든 값의 복호화 전용 ===
-function pbkdf1Md5(password, salt, iterations) {
-  let result = CryptoJS.MD5(CryptoJS.enc.Utf8.parse(password).concat(salt));
-  for (let i = 1; i < iterations; i++) {
-    result = CryptoJS.MD5(result);
-  }
-  return result;
-}
-
-function legacyDesDecrypt(ciphertext, password) {
-  const decoded = CryptoJS.enc.Base64.parse(ciphertext);
-  const words = decoded.words;
-  const sigBytes = decoded.sigBytes;
-
-  if (sigBytes < 16) throw new Error('암호문 형식 오류 (너무 짧음)');
-
-  const salt = CryptoJS.lib.WordArray.create([words[0], words[1]], 8);
-  const ctWords = words.slice(2);
-  const ct = CryptoJS.lib.WordArray.create(ctWords, sigBytes - 8);
-
-  const dk = pbkdf1Md5(password, salt, ITERATIONS);
-  const key = CryptoJS.lib.WordArray.create([dk.words[0], dk.words[1]], 8);
-  const iv = CryptoJS.lib.WordArray.create([dk.words[2], dk.words[3]], 8);
-
-  const decrypted = CryptoJS.DES.decrypt(
-    { ciphertext: ct },
-    key,
-    { iv: iv, mode: CryptoJS.mode.CBC, padding: CryptoJS.pad.Pkcs7 }
-  );
-
-  let result;
-  try { result = decrypted.toString(CryptoJS.enc.Utf8); }
-  catch { throw new Error('복호화 실패. 마스터키 또는 환경을 확인하세요.'); }
-  if (!result) throw new Error('복호화 실패. 마스터키 또는 환경을 확인하세요.');
-  return result;
-}
-
-// AES(현행)로 먼저 풀고, 안 되면 구버전(DES)으로 푼다
 async function jasyptDecrypt(ciphertext, password) {
   ciphertext = stripEnc(ciphertext);
+  let raw;
+  try { raw = b64ToBytes(ciphertext); }
+  catch { throw new Error('잘못된 형식입니다. base64 암호문이 아닙니다.'); }
+  if (raw.length < 48 || raw.length % 16 !== 0) {
+    throw new Error('잘못된 형식입니다. 일루와 암호화 방식(AES-256)으로 만든 값이 아닙니다.');
+  }
   try {
     return await aesDecrypt(ciphertext, password);
-  } catch (e) {
-    // AES 형식이 아니거나 키가 다름 — 구버전 시도
+  } catch {
+    throw new Error('복호화 실패. 마스터키가 다르거나 일루와 방식(AES-256)으로 만든 값이 아닙니다.');
   }
-  return legacyDesDecrypt(ciphertext, password);
 }
 
 // === YML formatting ===
