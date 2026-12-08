@@ -190,7 +190,6 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
 
     <div class="section-title">환경</div>
     <div class="env-row">
-      <button class="env-btn" data-env="dev" onclick="selectEnv('dev')">dev</button>
       <button class="env-btn" data-env="staging" onclick="selectEnv('staging')">staging</button>
       <button class="env-btn" data-env="prod" onclick="selectEnv('prod')">prod</button>
     </div>
@@ -246,13 +245,6 @@ textarea { resize: vertical; font-family: 'SF Mono', Menlo, Consolas, monospace;
       각 환경의 Jasypt 마스터키를 입력하세요. 본인 브라우저 localStorage에만 저장됩니다.
     </p>
     <div class="field">
-      <label>dev</label>
-      <div class="key-row">
-        <input type="password" id="key-dev" placeholder="dev 마스터키">
-        <button class="btn-icon key-toggle" onclick="toggleKey('key-dev', this)">보기</button>
-      </div>
-    </div>
-    <div class="field">
       <label>staging</label>
       <div class="key-row">
         <input type="password" id="key-staging" placeholder="staging 마스터키">
@@ -282,7 +274,8 @@ const PROJECT_STORAGE = 'jasypt_project';
 const ENV_STORAGE = 'jasypt_env';
 const ITERATIONS = 1000;
 
-let currentEnv = localStorage.getItem(ENV_STORAGE) || 'dev';
+// dev 환경 제거(#3). 기존에 dev 를 선택해 뒀던 브라우저는 환경 버튼을 한 번 클릭하면 새 값이 저장된다.
+let currentEnv = localStorage.getItem(ENV_STORAGE) || 'staging';
 let currentMode = 'encrypt';
 let currentProject = localStorage.getItem(PROJECT_STORAGE);
 
@@ -406,10 +399,9 @@ function updateNoKeyWarn() {
 
 function openKeyModal() {
   const keys = getKeys();
-  document.getElementById('key-dev').value = keys.dev || '';
   document.getElementById('key-staging').value = keys.staging || '';
   document.getElementById('key-prod').value = keys.prod || '';
-  ['key-dev', 'key-staging', 'key-prod'].forEach(id => document.getElementById(id).type = 'password');
+  ['key-staging', 'key-prod'].forEach(id => document.getElementById(id).type = 'password');
   document.querySelectorAll('.key-toggle').forEach(b => b.innerText = '보기');
   document.getElementById('key-modal-title').innerText = `[${currentProject}] 환경별 마스터키 설정`;
   document.getElementById('key-modal').classList.add('show');
@@ -429,7 +421,6 @@ function closeKeyModal() {
 function saveKeys() {
   const projects = getProjects();
   projects[currentProject] = {
-    dev: document.getElementById('key-dev').value,
     staging: document.getElementById('key-staging').value,
     prod: document.getElementById('key-prod').value
   };
@@ -592,6 +583,20 @@ function showToast(msg) {
   toast.style.display = 'block';
   setTimeout(() => toast.style.display = 'none', 1500);
 }
+
+// dev 환경 제거(#3): 저장된 마스터키에서 dev 항목만 정리한다.
+// staging/prod 키와 그 외 localStorage 데이터는 건드리지 않고, dev 키가 있던 경우에만 다시 저장한다.
+(function removeStoredDevKeys() {
+  const projects = getProjects();
+  let changed = false;
+  for (const name of Object.keys(projects)) {
+    if (projects[name] && 'dev' in projects[name]) {
+      delete projects[name].dev;
+      changed = true;
+    }
+  }
+  if (changed) saveProjects(projects);
+})();
 
 init();
 </script>
