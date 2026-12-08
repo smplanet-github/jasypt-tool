@@ -274,9 +274,8 @@ const PROJECT_STORAGE = 'jasypt_project';
 const ENV_STORAGE = 'jasypt_env';
 const ITERATIONS = 1000;
 
-// dev 환경 제거(#3). 기존에 dev 를 저장해 둔 브라우저도 staging 으로 폴백한다.
-let currentEnv = ['staging', 'prod'].includes(localStorage.getItem(ENV_STORAGE))
-  ? localStorage.getItem(ENV_STORAGE) : 'staging';
+// dev 환경 제거(#3). 기존에 dev 를 선택해 뒀던 브라우저는 환경 버튼을 한 번 클릭하면 새 값이 저장된다.
+let currentEnv = localStorage.getItem(ENV_STORAGE) || 'staging';
 let currentMode = 'encrypt';
 let currentProject = localStorage.getItem(PROJECT_STORAGE);
 
