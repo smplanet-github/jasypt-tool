@@ -585,6 +585,20 @@ function showToast(msg) {
   setTimeout(() => toast.style.display = 'none', 1500);
 }
 
+// dev 환경 제거(#3): 저장된 마스터키에서 dev 항목만 정리한다.
+// staging/prod 키와 그 외 localStorage 데이터는 건드리지 않고, dev 키가 있던 경우에만 다시 저장한다.
+(function removeStoredDevKeys() {
+  const projects = getProjects();
+  let changed = false;
+  for (const name of Object.keys(projects)) {
+    if (projects[name] && 'dev' in projects[name]) {
+      delete projects[name].dev;
+      changed = true;
+    }
+  }
+  if (changed) saveProjects(projects);
+})();
+
 init();
 </script>
 </body>
